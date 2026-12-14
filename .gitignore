@@ -1,0 +1,18 @@
+# Private / local docs & agent tooling
+private docs/
+.projectmem/
+.codegraph/
+.claude/
+.gemini/
+
+# Python / Go / build artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+*.egg-info/
+build/
+dist/
+bin/
+*.out
+*.test
