@@ -1,0 +1,64 @@
+syntax = "proto3";
+
+package atcd.v1;
+
+option go_package = "github.com/shantanu-urgunde-21/atcd/gen/go/atcd/v1;atcdv1";
+
+service TrafficControlService {
+  rpc ControlStream(stream TelemetryWindow) returns (stream PolicySnapshot);
+}
+
+enum ControlMode {
+  CONTROL_MODE_UNSPECIFIED = 0;
+  CONTROL_MODE_RL = 1;
+  CONTROL_MODE_SHIELD_CLAMPED = 2;
+  CONTROL_MODE_FALLBACK = 3;
+  CONTROL_MODE_BASELINE = 4;
+  CONTROL_MODE_SHADOW = 5;
+}
+
+message TelemetryWindow {
+  uint64 seq_id = 1;
+  int64 window_end_unix_ms = 2;
+  uint32 window_duration_ms = 3;
+
+  // Volume counters (prevents demand masking)
+  uint64 arrivals_total = 4;      // admitted + fast_shed
+  uint64 admitted_total = 5;
+  uint64 fast_shed_total = 6;     // HTTP 429/503 at gate
+  uint64 completed_on_slo = 7;    // HTTP 2xx with latency <= L_SLO
+  uint64 completed_late = 8;      // HTTP 2xx with latency > L_SLO
+  uint64 timeouts_and_errors = 9; // Upstream 5xx / deadline exceeded
+  uint64 critical_on_slo = 10;    // Priority traffic served on SLO
+  uint64 critical_shed = 11;      // Priority traffic shed
+
+  // Latency & service-time distribution (ms)
+  double p50_latency_ms = 12;
+  double p95_latency_ms = 13;
+  double p99_latency_ms = 14;
+  double ewma_service_ms = 15;
+  double mean_queue_wait_ms = 16;
+
+  // Permutation-invariant per-replica utilization quantiles (in_flight_k / C_t)
+  double util_min = 17;
+  double util_p50 = 18;
+  double util_p90 = 19;
+  double util_max = 20;
+
+  // Delayed-actuation cluster pool state
+  uint32 active_ready_replicas = 21;
+  uint32 warming_bucket_short = 22; // remaining boot <= tau_boot / 3
+  uint32 warming_bucket_mid = 23;   // tau_boot / 3 < remaining <= 2*tau_boot / 3
+  uint32 warming_bucket_long = 24;  // remaining > 2*tau_boot / 3
+}
+
+message PolicySnapshot {
+  uint64 epoch = 1;
+  int64 issued_unix_ms = 2;
+  uint32 lease_ttl_ms = 3;                  // e.g., 1000 ms (5x fast tick)
+  uint32 per_replica_concurrency_limit = 4; // C_t
+  uint32 target_replicas = 5;               // R_t
+  uint32 max_wait_queue_per_replica = 6;    // Q_max (0 for strict fail-fast)
+  ControlMode mode = 7;
+  string reason = 8;
+}

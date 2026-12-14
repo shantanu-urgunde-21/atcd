@@ -1,0 +1,39 @@
+cadence:
+  fast_tick_ms: 200
+  slow_tick_ms: 2000
+  lease_ttl_ms: 1000
+
+anchor:
+  rho_target: 0.75
+  c_nom: 15
+  s_ref_ms: 42.4          # ~15 / 353.8 req/s effective per-slot time at n* = 15
+  lambda_nom_rps: 1400.0  # Nominal 4-replica cluster reference rate
+  wait_queue_ratio: 0.25  # Q_max = ceil(0.25 * C_t)
+  sojourn_ratio: 0.20     # tau_q_max = 0.20 * L_SLO
+
+shield:
+  c_min: 2
+  c_max: 80
+  r_min: 2
+  r_max: 20
+  max_scale_up_step: 4
+  max_scale_down_step: 1
+  scale_down_cooldown_s: 20.0
+  max_inference_ms: 15.0
+  max_staleness_ticks: 3
+  ood_z_warn: 3.5
+  ood_z_hard: 5.5
+  db_lock_latency_jump: 0.30
+  db_lock_hold_ticks: 5
+  recovery_hysteresis_ticks: 10
+  collapse_p99_mult: 2.0
+  collapse_timeout_rate: 0.15
+  collapse_consec_ticks: 3
+
+reward:
+  w_good: 1.0
+  w_viol: 2.0
+  w_shed: 0.4
+  w_cost: 1.2
+  w_boot: 0.05
+  w_slew: 0.05

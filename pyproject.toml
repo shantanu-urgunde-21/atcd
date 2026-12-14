@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "atcd"
+version = "0.1.0"
+description = "Adaptive Traffic Controller Daemon: RL overload protection and proactive autoscaling."
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26",
+    "pyyaml>=6.0",
+    "grpcio>=1.64",
+    "protobuf>=5.27",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "grpcio-tools>=1.64",
+]
+rl = [
+    "gymnasium>=0.29",
+    "torch>=2.3",
+    "matplotlib>=3.8",
+]
+
+[tool.setuptools.packages.find]
+where = [".", "gen/python"]
+include = ["sim*", "control*", "daemon*", "eval*", "atcd*"]
+
+[tool.pytest.ini_options]
+pythonpath = [".", "gen/python"]
+testpaths = ["tests"]

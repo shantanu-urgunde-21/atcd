@@ -1,0 +1,87 @@
+defaults:
+  r_min: 2
+  r_init: 4
+  r_max: 20
+  c_min: 2
+  c_nom: 15
+  c_max: 80
+  mu_0: 50.0              # 20 ms single-slot baseline service time
+  usl_sigma: 0.02
+  usl_kappa: 0.004        # Peaks at n* = 15 (353.8 req/s/replica); collapses to 183.6 req/s at n = 60
+  slo_ms: 150.0
+  client_timeout_ms: 500.0
+  max_retries: 2
+  retry_base_ms: 100.0
+  rogue_retry_prob: 0.0
+  boot_median_s: 8.0
+  boot_sigma: 0.25
+  warmup_ramp_s: 3.0
+  warmup_init_factor: 0.6
+  obs_lag_ms: 100.0
+  priority_mix: [0.20, 0.50, 0.30] # [CRITICAL, HIGH, SHEDDABLE]
+
+scenarios:
+  steady_diurnal:
+    duration_s: 180.0
+    arrival_profile: diurnal
+    base_rps: 850.0
+    amplitude_rps: 450.0
+    period_s: 120.0
+    service_dist: exponential
+
+  flash_burst_4x:
+    duration_s: 120.0
+    arrival_profile: step_burst
+    base_rps: 700.0
+    burst_rps: 4000.0
+    burst_start_s: 15.0
+    burst_end_s: 60.0
+    service_dist: exponential
+
+  gray_failure_stragglers:
+    duration_s: 120.0
+    arrival_profile: constant
+    base_rps: 1000.0
+    service_dist: exponential
+    faults:
+      - kind: straggler
+        start_s: 20.0
+        end_s: 55.0
+        fraction: 0.30
+        speed_factor: 0.25
+
+  transient_stall_retry_storm:
+    duration_s: 90.0
+    arrival_profile: constant
+    base_rps: 1100.0
+    service_dist: exponential
+    faults:
+      - kind: global_stall
+        start_s: 15.0
+        end_s: 18.0
+        fraction: 1.0
+        speed_factor: 0.08
+
+  cold_start_lag_pareto:
+    duration_s: 120.0
+    arrival_profile: step_burst
+    base_rps: 700.0
+    burst_rps: 3600.0
+    burst_start_s: 15.0
+    burst_end_s: 65.0
+    service_dist: pareto
+    pareto_alpha: 1.7
+    boot_median_s: 12.0
+    obs_lag_ms: 400.0
+
+  adversarial_fault_db_lock:
+    duration_s: 120.0
+    arrival_profile: ramp
+    base_rps: 1000.0
+    end_rps: 2800.0
+    service_dist: exponential
+    faults:
+      - kind: db_bottleneck
+        start_s: 25.0
+        end_s: 75.0
+        total_db_mu: 1200.0
