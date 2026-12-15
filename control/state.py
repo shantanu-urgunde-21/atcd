@@ -76,7 +76,10 @@ class RunningMeanStd:
     def max_abs_z(self, x: np.ndarray) -> float:
         if self.count < 2.0:
             return 0.0
-        z = self.z_scores(x)
+        arr = np.asarray(x, dtype=np.float64)
+        # Floor variance at 1e-2 (std >= 0.10) so near-constant training features
+        # do not trigger false OOD lockouts on tiny normal perturbations.
+        z = (arr - self.mean) / np.sqrt(np.maximum(self.var, 1e-2))
         if not np.all(np.isfinite(z)):
             return float("inf")
         return float(np.max(np.abs(z)))
@@ -201,12 +204,7 @@ class StateAggregator:
     ) -> tuple[int, int]:
         """Return Little's Law (c_base, r_anchor_total) before RL residual."""
         s_hat_s = max(self.ewma_service_ms, 1.0) / 1000.0
-        mu_hat = 1.0 / s_hat_s
-        slo_s = self.cfg.slo_ms / 1000.0
-
-        # Nominal alpha=1.0 concurrency target bounded by Little's Law SLO headroom.
-        c_base = int(math.floor(mu_hat * slo_s))
-        c_base = max(c_min, min(c_max, c_base))
+        c_base = self.concurrency_from_alpha(1.0, c_min=c_min, c_max=c_max)
 
         # Target total cluster replicas needed for offered traffic at rho_target.
         needed_concurrency = self.lambda_offered_1s * s_hat_s
@@ -216,7 +214,6 @@ class StateAggregator:
         return c_base, r_anchor_total
 
     def concurrency_from_alpha(self, alpha: float, *, c_min: int, c_max: int) -> int:
-        mu_hat = 1000.0 / max(self.ewma_service_ms, 1.0)
-        slo_s = self.cfg.slo_ms / 1000.0
-        c_val = int(math.floor(alpha * mu_hat * slo_s))
+        scale = self.cfg.s_ref_ms / max(self.ewma_service_ms, self.cfg.s_ref_ms)
+        c_val = int(math.floor(alpha * float(self.cfg.c_nom) * scale))
         return max(c_min, min(c_max, c_val))
