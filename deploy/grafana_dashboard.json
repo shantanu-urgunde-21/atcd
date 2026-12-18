@@ -1,0 +1,50 @@
+{
+  "title": "ATCD — Adaptive Traffic Controller Telemetry",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "2s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "SLO-Goodput & Fast-Shed Rate (req/s)",
+      "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8},
+      "targets": [
+        {"expr": "rate(atcd_gateway_on_slo_total[5s])", "legendFormat": "SLO-Goodput"},
+        {"expr": "rate(atcd_gateway_fast_shed_total[5s])", "legendFormat": "Fast-Shed (429/503)"}
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Per-Replica Concurrency Limit (C_t)",
+      "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8},
+      "targets": [
+        {"expr": "atcd_gateway_concurrency_limit", "legendFormat": "Gateway C_t"},
+        {"expr": "atcd_daemon_concurrency_limit", "legendFormat": "Daemon C_t"}
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Cluster Replicas (Ready vs Warming)",
+      "gridPos": {"x": 0, "y": 8, "w": 12, "h": 8},
+      "targets": [
+        {"expr": "atcd_gateway_ready_replicas", "legendFormat": "Ready Replicas"},
+        {"expr": "atcd_gateway_warming_replicas", "legendFormat": "Warming Replicas"},
+        {"expr": "atcd_daemon_target_replicas", "legendFormat": "Target Replicas"}
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Safety Shield Fallbacks & Gateway Lease Expiries",
+      "gridPos": {"x": 12, "y": 8, "w": 12, "h": 8},
+      "targets": [
+        {"expr": "atcd_gateway_fallback_active", "legendFormat": "Gateway Fallback Active"},
+        {"expr": "rate(atcd_gateway_lease_expired_total[5s])", "legendFormat": "Lease Expired /s"},
+        {"expr": "rate(atcd_daemon_fallbacks_total[5s])", "legendFormat": "Daemon Shield Fallbacks /s"}
+      ]
+    }
+  ]
+}

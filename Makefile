@@ -5,7 +5,7 @@ PYTEST := $(VENV)/bin/pytest
 GOBIN := $(HOME)/go/bin
 PATH := /usr/local/go/bin:$(GOBIN):$(PATH)
 
-.PHONY: setup proto test-py test-go test clean
+.PHONY: setup proto build-go bench-go test-py test-go test clean
 
 setup:
 	python3 -m venv "$(VENV)"
@@ -30,13 +30,23 @@ proto:
 		proto/atcd/v1/control.proto
 	go mod tidy
 
+build-go:
+	mkdir -p bin
+	go build -o bin/atcd-native ./gateway/cmd/atcd-native
+	go build -o bin/gateway ./gateway/cmd/gateway
+	go build -o bin/worker ./gateway/cmd/worker
+	go build -o bin/loadgen ./gateway/cmd/loadgen
+
+bench-go:
+	go test -bench=. -benchmem -benchtime=500ms ./gateway/internal/...
+
 test-py:
 	"$(PYTEST)" -v
 
 test-go:
-	go test -v ./gen/go/...
+	go test -v -race ./gateway/... ./gen/go/...
 
 test: test-py test-go
 
 clean:
-	rm -rf gen/ .pytest_cache/
+	rm -rf gen/ bin/ .pytest_cache/
