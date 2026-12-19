@@ -104,6 +104,32 @@ func TestShieldBoundsAndFallback(t *testing.T) {
 	}
 }
 
+func TestNativeControllerMonotonicEpochOnFastTicks(t *testing.T) {
+	actor := &MLPActor{Mode: "residual", RMSCount: 100.0}
+	for i := 0; i < ObsDim; i++ {
+		actor.InvStd[i] = 1.0
+		actor.InvOOD[i] = 1.0
+	}
+	ctrl := NewNativeController(actor, 4)
+	win := &atcdv1.TelemetryWindow{
+		SeqId:               1,
+		WindowDurationMs:    200,
+		ArrivalsTotal:       100,
+		AdmittedTotal:       100,
+		CompletedOnSlo:      100,
+		P99LatencyMs:        40.0,
+		EwmaServiceMs:       20.0,
+		ActiveReadyReplicas: 4,
+	}
+
+	snap1 := ctrl.OnTelemetry(win, 1000)
+	win.SeqId = 2
+	snap2 := ctrl.OnTelemetry(win, 1200)
+	if snap2.Epoch <= snap1.Epoch {
+		t.Fatalf("expected strictly increasing epoch on fast inner tick, got snap1=%d snap2=%d", snap1.Epoch, snap2.Epoch)
+	}
+}
+
 func BenchmarkMLPForward(b *testing.B) {
 	bundlePath := filepath.Join("..", "..", "..", "artifacts", "policy_residual_ppo.json")
 	actor, err := LoadBundle(bundlePath)

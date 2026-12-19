@@ -89,9 +89,12 @@ class TrafficControlServicer(control_pb2_grpc.TrafficControlServiceServicer):
     async def ControlStream(self, request_iterator: Any, context: Any) -> Any:
         del context
         ctrl = self._new_controller()
+        stream_epoch = 0
         async for win in request_iterator:
             now_ms = int(time.time() * 1000)
             snap = ctrl.on_telemetry(win, now_ms)
+            stream_epoch = max(stream_epoch + 1, int(snap.epoch))
+            snap.epoch = stream_epoch
             self.metrics.decisions += 1
             self.metrics.last_conc = int(snap.per_replica_concurrency_limit)
             self.metrics.last_replicas = int(snap.target_replicas)

@@ -588,13 +588,12 @@ func (c *NativeController) OnTelemetry(win *atcdv1.TelemetryWindow, nowMs int64)
 	cFast := c.Agg.ConcurrencyFromAlpha(c.currAlpha, c.Shield.Cfg.CMin, c.Shield.Cfg.CMax)
 	qMax := uint32(math.Ceil(c.Agg.Cfg.WaitQueueRatio * float64(cFast)))
 	mode := atcdv1.ControlMode_CONTROL_MODE_RL
-	var epoch uint64
 	if c.lastSnap != nil {
 		mode = c.lastSnap.Mode
-		epoch = c.lastSnap.Epoch
 	}
+	c.Shield.Epoch++
 	return &atcdv1.PolicySnapshot{
-		Epoch:                      epoch,
+		Epoch:                      c.Shield.Epoch,
 		IssuedUnixMs:               nowMs,
 		LeaseTtlMs:                 uint32(c.Shield.Cfg.LeaseTTLMs),
 		PerReplicaConcurrencyLimit: uint32(cFast),
