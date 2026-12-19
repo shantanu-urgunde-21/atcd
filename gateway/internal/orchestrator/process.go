@@ -231,29 +231,7 @@ func (po *ProcessOrchestrator) PoolSnapshot() PoolState {
 }
 
 func (po *ProcessOrchestrator) snapshotLocked() PoolState {
-	var ps PoolState
-	now := time.Now()
-	t1 := po.bootDelay / 3
-	t2 := (2 * po.bootDelay) / 3
-	for _, mw := range po.workers {
-		switch mw.Status {
-		case StatusReady:
-			ps.ReadyWorkers = append(ps.ReadyWorkers, mw)
-		case StatusWarming:
-			rem := mw.BootDone.Sub(now)
-			if rem < 0 {
-				rem = 0
-			}
-			if rem <= t1 {
-				ps.WarmingBucketShort++
-			} else if rem <= t2 {
-				ps.WarmingBucketMid++
-			} else {
-				ps.WarmingBucketLong++
-			}
-		}
-	}
-	return ps
+	return buildPoolSnapshot(po.workers, po.bootDelay, time.Now())
 }
 
 func (po *ProcessOrchestrator) InjectFault(workerIdx int, factor float64, dur time.Duration) error {

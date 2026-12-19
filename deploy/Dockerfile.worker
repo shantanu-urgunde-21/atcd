@@ -1,0 +1,14 @@
+FROM golang:1.26-alpine AS builder
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY gen/go ./gen/go
+COPY gateway ./gateway
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/worker ./gateway/cmd/worker
+
+FROM alpine:3.21
+RUN apk add --no-cache ca-certificates
+COPY --from=builder /out/worker /usr/local/bin/worker
+EXPOSE 8081
+ENTRYPOINT ["/usr/local/bin/worker"]
+CMD ["-addr", ":8081", "-mode", "cpu-lock-real", "-base-ms", "20.0", "-db-pool-size", "12"]

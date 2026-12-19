@@ -1,0 +1,17 @@
+FROM golang:1.26-alpine AS builder
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY gen/go ./gen/go
+COPY gateway ./gateway
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/gateway ./gateway/cmd/gateway && \
+    CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/atcd-native ./gateway/cmd/atcd-native && \
+    CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/loadgen ./gateway/cmd/loadgen
+
+FROM alpine:3.21
+RUN apk add --no-cache ca-certificates docker-cli
+COPY --from=builder /out/gateway /usr/local/bin/gateway
+COPY --from=builder /out/atcd-native /usr/local/bin/atcd-native
+COPY --from=builder /out/loadgen /usr/local/bin/loadgen
+EXPOSE 8080 9091 9092
+ENTRYPOINT ["/usr/local/bin/gateway"]

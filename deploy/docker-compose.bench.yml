@@ -1,0 +1,95 @@
+services:
+  atcd-native:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.gateway
+    entrypoint: ["/usr/local/bin/atcd-native"]
+    command:
+      - "-grpc-addr"
+      - "unix:///var/run/atcd/atcd.sock"
+      - "-metrics-addr"
+      - ":9092"
+      - "-policy"
+      - "/artifacts/policy_residual_ppo.json"
+      - "-init-r"
+      - "4"
+    volumes:
+      - atcd-sock:/var/run/atcd
+      - ../artifacts:/artifacts:ro
+    ports:
+      - "9092:9092"
+
+  gateway:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.gateway
+    depends_on:
+      - atcd-native
+    command:
+      - "-listen"
+      - ":8080"
+      - "-metrics-addr"
+      - ":9091"
+      - "-atcd-addr"
+      - "unix:///var/run/atcd/atcd.sock"
+      - "-tick-ms"
+      - "200"
+      - "-slo-ms"
+      - "150.0"
+      - "-boot-ms"
+      - "8000"
+      - "-r-min"
+      - "2"
+      - "-r-init"
+      - "4"
+      - "-r-max"
+      - "16"
+      - "-worker-mode"
+      - "usl-synthetic"
+      - "-worker-base-ms"
+      - "20.0"
+    volumes:
+      - atcd-sock:/var/run/atcd
+    ports:
+      - "8080:8080"
+      - "9091:9091"
+
+  worker:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.worker
+    command:
+      - "-addr"
+      - ":8081"
+      - "-mode"
+      - "usl-synthetic"
+      - "-base-ms"
+      - "20.0"
+      - "-db-pool-size"
+      - "12"
+    deploy:
+      replicas: 4
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+
+  envoy:
+    image: envoyproxy/envoy:v1.31-latest
+    depends_on:
+      - worker
+    volumes:
+      - ./envoy.yaml:/etc/envoy/envoy.yaml:ro
+    ports:
+      - "8085:8085"
+      - "9901:9901"
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+
+volumes:
+  atcd-sock:
