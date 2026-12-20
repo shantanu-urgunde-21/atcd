@@ -2,6 +2,8 @@
 
 **Coordinates load shedding and autoscaling for L7 proxies.**
 
+For a complete technical walkthrough from first principles (failure modes, queueing physics, Residual PPO, safety shield, Go internals, and live Envoy benchmarks), see [docs/GUIDE.md](docs/GUIDE.md).
+
 Normally, proxy limiters and cluster autoscalers work against each other. When traffic spikes, a proxy limiter (such as Envoy Adaptive Concurrency) drops excess requests to keep response times low—which hides the spike from the autoscaler, so new workers start too late or not at all.
 
 ATCD puts both decisions in one external gRPC control daemon. Request handling stays fast and lock-free in Go, while an asynchronous controller learns to limit per-worker concurrency and scale workers ahead of 5–15 second startup delays, wrapped in hard safety guardrails.
