@@ -41,7 +41,7 @@ At the same time:
 
 1. **Demand Masking ("The Blind Autoscaler")**  
    Suppose $4$ workers can handle $1{,}400\text{ req/s}$, and a flash burst spikes arrivals to $2{,}200\text{ req/s}$. An independent proxy limiter drops requests to hold per-worker in-flight requests around $9\text{–}12$. An autoscaler watching *admitted* backend concurrency sees low concurrency and refuses to scale up—or actively **scales down from $4$ to $2$ replicas**.  
-   - In ATCD's live WSL tests (`flash_burst_live`), a decoupled Gradient2 + KPA baseline collapsed to **`2` replicas**, shed `22,240` requests, and achieved only **`380.6 req/s` SLO-goodput** with **`36.3%` Critical SLO survival**.
+   - In ATCD's live WSL tests (`flash_burst_live`), a decoupled Gradient2 + KPA baseline collapsed to **`2` replicas**, shed `22,219` requests, and achieved only **`381.5 req/s` SLO-goodput** with **`36.5%` Critical SLO survival**.
 
 2. **Thrashing & Retrograde Throughput**  
    If admission control is too loose (or lacks priority awareness), too many concurrent requests enter workers past the USL peak $C^*$. Service time balloons, throughput falls backward, latency exceeds $150\text{ ms}$, and requests time out.
@@ -195,7 +195,7 @@ Indices `[0..19]` form a compact, pool-size-invariant state vector normalized on
 
 Training pure RL from scratch (`direct_ppo`) wastes samples rediscovering Little's Law and underperforms during slow-start transitions. Instead, ATCD uses **Residual PPO**:
 - **Actor Network:** Multi-discrete `20 -> 64 -> 64 -> (7, 6)` MLP with `Tanh` activations (`~6,300` weights), predicting discrete residuals $(\Delta \alpha, \Delta R)$ centered on `(alpha = 1.0, R_anchor)`:
-  - $\Delta \alpha \in \{-0.40, -0.25, -0.10, 0.0, +0.10, +0.25, +0.40\}$ (`7` bins)
+  - $\Delta \alpha \in \{-0.40, -0.25, -0.10, 0.0, +0.10, +0.25, +0.50\}$ (`7` bins)
   - $\Delta R \in \{-2, -1, 0, +1, +2, +4\}$ (`6` bins)
 - **Reward (`configs/control.yaml`):** Balances goodput against SLO violations, shedding, replica billing, boot churn, and concurrency jitter (`w_good=1.0`, `w_viol=2.0`, `w_shed=0.4`, `w_cost=1.2`, `w_boot=0.05`, `w_slew=0.05`).
 - **Lightweight Export:** `control/rl/export.py` writes weights + `RunningMeanStd` statistics into `artifacts/policy_residual_ppo.json` (`60,966` bytes) plus `1,000` parity vectors in `artifacts/parity_vectors.json`. Go executes this model natively with zero heap allocations (`7,477 ns/op` $\approx 7.5\ \mu\text{s}$).
@@ -228,7 +228,7 @@ Every proposed `(C_t, R_t)` passes through a deterministic safety state machine 
 - **2048-Bucket Log-Linear Histogram (`gateway/internal/hist/hist.go`):** Lock-free `atomic.Uint64` bucket array covering sub-millisecond through multi-second latencies (`19.25 ns/op`, `0 B/op`, `0 allocs/op`).
 - **Cache-Line Padded `WorkerGate` & 3-Tier Watermarks (`gateway/internal/queue/gate.go`):**
   - Uses `[64]byte` cache-line padding per worker counter to prevent false sharing (`13.80 ns/op`, `0 B/op`, `0 allocs/op`).
-  - Derives 3 criticality admission thresholds directly from $C_t$ (requiring zero extra RL outputs): **`CRITICAL` = $100\%$, `HIGH` = $90\%$, `SHEDDABLE` = $70\%$** (default `/checkout` = critical, `/api` = high, `/analytics` = sheddable, or explicit `X-Priority` header).
+  - Derives 3 criticality admission thresholds directly from $C_t$ (requiring zero extra RL outputs): **`CRITICAL` = $100\%$, `HIGH` = $90\%$, `SHEDDABLE` = $70\%$** (default `/checkout` = critical, `/api` = high, `/analytics` = sheddable, or explicit `X-ATCD-Priority` header).
   - Backed by a LIFO-CoDel wait micro-queue ($Q_{\max} = \lceil 0.25 C_t \rceil$) that prioritizes freshest waiters and expires stale waiters older than $0.20 \cdot L_{\text{SLO}} = 30\text{ ms}$.
 - **Dual Daemon Options:**
   - `gateway/cmd/atcd-native`: Pure-Go gRPC daemon running exported MLP inference (`7,477 ns/op`, `0 allocs/op`, verified max abs diff `5.107e-06` against PyTorch over `1,000` test vectors).
@@ -287,12 +287,22 @@ Evaluated across `5` independent CRN seeds per scenario & policy:
 
 | Scenario | Controller | SLO-Goodput (req/s) | Critical SLO % | P99 (ms) | Fast Shed | Timeouts | Final Replicas |
 |---|---|---:|---:|---:|---:|---:|---:|
-| `flash_burst_live` ($400 \to 2{,}200$) | `decoupled_gradient2_kpa` | 380.6 | 36.3% | 37.7 | 22,240 | 0 | 2 |
-| `flash_burst_live` ($400 \to 2{,}200$) | `little_law_anchor` | 1006.2 | 100.0% | 49.1 | 7,224 | 0 | 8 |
-| `flash_burst_live` ($400 \to 2{,}200$) | **`atcd_native_ppo`** | **1074.5** | **100.0%** | **50.7** | **5,586** | **0** | **8** |
-| `priority_flood_live` ($500 \to 2{,}600$) | `decoupled_gradient2_kpa` | 397.5 | 32.0% | 39.5 | 27,348 | 0 | 2 |
-| `priority_flood_live` ($500 \to 2{,}600$) | `little_law_anchor` | 1224.0 | 99.7% | 48.2 | 9,163 | 0 | 10 |
-| `priority_flood_live` ($500 \to 2{,}600$) | **`atcd_native_ppo`** | **1256.1** | **99.9%** | **52.0** | **8,458** | **0** | **12** |
+| `flash_burst_live` ($400 \to 2{,}200$) | `decoupled_gradient2_kpa` | 381.5 | 36.5% | 42.1 | 22,219 | 0 | 2 |
+| `flash_burst_live` ($400 \to 2{,}200$) | `static_hpa` | 663.9 | 98.3% | 51.6 | 15,441 | 0 | 5 |
+| `flash_burst_live` ($400 \to 2{,}200$) | `little_law_anchor` | 1019.3 | 99.9% | 49.1 | 6,911 | 0 | 8 |
+| `flash_burst_live` ($400 \to 2{,}200$) | **`atcd_native_ppo`** | **1076.1** | **100.0%** | **49.6** | **5,547** | **0** | **8** |
+| `minrtt_fixed4_live` ($1{,}800$, fixed `4`) | `decoupled_gradient2_kpa` | 847.3 | 66.0% | 45.4 | 23,677 | 0 | 4 |
+| `minrtt_fixed4_live` ($1{,}800$, fixed `4`) | `static_hpa` | 1328.3 | 100.0% | 45.3 | 11,652 | 0 | 4 |
+| `minrtt_fixed4_live` ($1{,}800$, fixed `4`) | `little_law_anchor` | 1329.0 | 100.0% | 45.8 | 11,635 | 0 | 4 |
+| `minrtt_fixed4_live` ($1{,}800$, fixed `4`) | **`atcd_native_ppo`** | **1344.0** | **100.0%** | **47.2** | **11,260** | **0** | **4** |
+| `retry_storm_stall_live` (`3s` `0.15x` stall) | `decoupled_gradient2_kpa` | 319.7 | 43.5% | 151.4 | 17,394 | 0 | 2 |
+| `retry_storm_stall_live` (`3s` `0.15x` stall) | `static_hpa` | 817.1 | 88.3% | 285.7 | 5,071 | 0 | 5 |
+| `retry_storm_stall_live` (`3s` `0.15x` stall) | `little_law_anchor` | 865.0 | 87.9% | 158.1 | 4,117 | 0 | 3 |
+| `retry_storm_stall_live` (`3s` `0.15x` stall) | **`atcd_native_ppo`** | **877.5** | **87.9%** | **153.0** | **3,847** | **0** | **7** |
+| `priority_flood_fixed4_live` (`50/50` mix) | `decoupled_gradient2_kpa` | 716.1 | 63.5% | 37.3 | 32,749 | 0 | 4 |
+| `priority_flood_fixed4_live` (`50/50` mix) | `static_hpa` | 1319.4 | 99.9% | 44.7 | 19,477 | 0 | 4 |
+| `priority_flood_fixed4_live` (`50/50` mix) | `little_law_anchor` | 1319.7 | 99.9% | 44.6 | 19,471 | 0 | 4 |
+| `priority_flood_fixed4_live` (`50/50` mix) | **`atcd_native_ppo`** | **1338.9** | **99.9%** | **46.8** | **19,048** | **0** | **4** |
 
 #### Mode B: Real Envoy `v1.31` `AdaptiveConcurrency` vs ATCD in Docker (`--mode docker-envoy`, `results/live_showdown_docker.json`)
 
@@ -306,6 +316,33 @@ Comparison against `envoyproxy/envoy:v1.31-latest` (`LEAST_REQUEST` `choice_coun
 | `priority_flood_live` ($500 \to 2{,}600$) | **`atcd_native_ppo_docker`** | **1614.8** (+112.1%) | **100.0%** | **40.6** | **814** | **0** |
 
 Envoy lacks both priority-tiered shedding (`53.6%` / `45.4%` critical SLO survival) and coupled capacity scaling (P99 blows past the `150 ms` SLO to `373.4 ms` on `priority_flood_live` with timeouts). ATCD preserves **`99.8–100.0%` critical SLO traffic** while keeping P99 at **`40.6–57.3 ms`**.
+
+### 6.4 Comparison vs. Classic Interview Static Techniques
+
+System design interviews typically suggest static rate limits, fixed worker pools, or default Kubernetes HPA (`5`-seed CRN results from `results/static_comparison_5seeds.json`):
+
+| Scenario | Controller (Interview Pattern) | SLO-Goodput (req/s) | Critical SLO % | P99 (ms) | Wasted Compute | Mean Replicas |
+|---|---|---:|---:|---:|---:|---:|
+| `steady_diurnal` | `static_uncapped_hpa` (Default K8s HPA, no cap) | 422.2 | 53.9% | 503.8 | 40.1% | 10.36 |
+| `steady_diurnal` | `static_fixed_pool` (Fixed `C=15, R=4`) | 923.8 | 99.5% | 126.2 | 0.4% | 4.00 |
+| `steady_diurnal` | `static_hpa` (Fixed `C=15` + K8s HPA v2) | 903.0 | 99.4% | 131.0 | 0.5% | 4.07 |
+| `steady_diurnal` | **`residual_ppo`** (ATCD) | **928.7** | **99.6%** | **119.6** | **0.3%** | **4.95** |
+| `flash_burst_4x` | `static_uncapped_hpa` (Default K8s HPA, no cap) | 439.7 | 33.2% | 503.9 | 43.6% | 14.86 |
+| `flash_burst_4x` | `static_fixed_pool` (Fixed `C=15, R=4`) | 952.0 | 95.7% | 166.8 | 1.5% | 4.00 |
+| `flash_burst_4x` | `static_hpa` (Fixed `C=15` + K8s HPA v2) | 1255.9 | 95.1% | 161.8 | 1.4% | 10.08 |
+| `flash_burst_4x` | **`residual_ppo`** (ATCD) | **1695.1** | **98.4%** | **132.4** | **0.6%** | **13.22** |
+| `gray_failure_stragglers` | `static_uncapped_hpa` | 604.3 | 66.7% | 503.7 | 23.4% | 8.54 |
+| `gray_failure_stragglers` | `static_hpa` | 947.6 | 98.5% | 165.4 | 1.3% | 4.17 |
+| `gray_failure_stragglers` | **`residual_ppo`** | **944.0** | **97.7%** | **168.1** | **1.3%** | **5.14** |
+| `transient_stall_retry_storm` | `static_uncapped_hpa` | 723.6 | 71.2% | 503.7 | 22.9% | 10.37 |
+| `transient_stall_retry_storm` | `static_hpa` | 1042.2 | 96.6% | 128.9 | 0.6% | 4.89 |
+| `transient_stall_retry_storm` | **`residual_ppo`** | **1028.3** | **95.9%** | **122.7** | **0.5%** | **5.95** |
+
+**Why common static interview answers break down:**
+- **Uncapped HPA / Queueing (`static_uncapped_hpa`):** Accepts requests into thrashing backends past the USL peak (`n* = 15`). Wasted compute explodes (`22.9%–43.6%`), P99 hits `503.7–503.9 ms` (`3.3x` SLO), and `10–15` replicas deliver half the throughput of `4` properly bounded workers.
+- **Static Token Bucket / Fixed Thread Pool (`static_fixed_pool`):** Safe during normal diurnal load, but cannot scale out on surges—dropping `50.1%` of requests on `flash_burst_4x` (`952.0` vs ATCD `1695.1 req/s`). Also breaks whenever downstream DB latency rises because $C_t$ is hardcoded.
+- **Static Semaphore + K8s HPA v2 (`static_hpa`):** Prevents USL thrashing, but Kubernetes `60 s` stabilization windows and missing offered-load awareness lag severely on sudden bursts (`1255.9 ± 143.4 req/s`, `161.8 ms` P99 vs ATCD `1695.1 ± 32.8 req/s`, `132.4 ms` P99).
+- **Static Over-Provisioning:** Buying $14$–$20$ permanent replicas handles `4x` bursts cleanly without ML, at `~3–4x` idle cloud cost during normal diurnal hours.
 
 ---
 
