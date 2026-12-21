@@ -475,9 +475,10 @@ func (s *SimplexShield) Step(
 	s.PrevR = rOut
 
 	pbMode := atcdv1.ControlMode_CONTROL_MODE_RL
-	if s.State == StateFallbackBaseline || s.State == StateRecoveryProbe {
+	switch s.State {
+	case StateFallbackBaseline, StateRecoveryProbe:
 		pbMode = atcdv1.ControlMode_CONTROL_MODE_FALLBACK
-	} else if s.State == StateShieldClamped {
+	case StateShieldClamped:
 		pbMode = atcdv1.ControlMode_CONTROL_MODE_SHIELD_CLAMPED
 	}
 

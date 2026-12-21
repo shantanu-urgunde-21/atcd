@@ -7,7 +7,6 @@ import (
 	"math"
 	"net/http"
 	"strconv"
-	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -29,7 +28,6 @@ type Handler struct {
 	faultUntil  atomic.Int64  // unix nano
 	dbSem       chan struct{}
 	cpuRounds   int
-	mu          sync.Mutex
 }
 
 func NewHandler(cfg Config, startReady bool) *Handler {

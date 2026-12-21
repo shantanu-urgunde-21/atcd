@@ -70,9 +70,9 @@ type waiter struct {
 // Hot atomic counters are padded to 64-byte cache lines to avoid cross-core false sharing.
 type WorkerGate struct {
 	inFlight atomic.Int64
-	_pad0    [56]byte
+	_        [56]byte
 	queued   atomic.Int64
-	_pad1    [56]byte
+	_        [56]byte
 
 	mu      sync.Mutex
 	waiters []waiter

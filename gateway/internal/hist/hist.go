@@ -18,9 +18,9 @@ const (
 // matching Python's sim.metrics.LogLinearHistogram.
 type Histogram struct {
 	buckets [NumBuckets]atomic.Uint64
-	_pad0   [56]byte
+	_       [56]byte
 	total   atomic.Uint64
-	_pad1   [56]byte
+	_       [56]byte
 	sumNs   atomic.Uint64
 }
 

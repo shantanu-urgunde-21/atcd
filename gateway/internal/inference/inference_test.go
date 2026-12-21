@@ -96,7 +96,7 @@ func TestShieldBoundsAndFallback(t *testing.T) {
 
 	// 10 consecutive healthy ticks restore NORMAL_RL.
 	for i := 1; i <= 9; i++ {
-		snap, _, _ = sh.Step(int64(1000+i*2000), win, 18.0, 5.0, 14, 5, 400.0, 22.0, 0.5, 0.0, 0.0, false)
+		_, _, _ = sh.Step(int64(1000+i*2000), win, 18.0, 5.0, 14, 5, 400.0, 22.0, 0.5, 0.0, 0.0, false)
 		if sh.State != StateRecoveryProbe {
 			t.Fatalf("tick %d expected RECOVERY_PROBE, got %s", i, sh.State)
 		}
