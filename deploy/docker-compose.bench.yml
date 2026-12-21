@@ -54,6 +54,41 @@ services:
       - "8080:8080"
       - "9091:9091"
 
+  gateway-fixed4:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.gateway
+    depends_on:
+      - atcd-native
+    command:
+      - "-listen"
+      - ":8082"
+      - "-metrics-addr"
+      - ":9093"
+      - "-atcd-addr"
+      - "unix:///var/run/atcd/atcd.sock"
+      - "-tick-ms"
+      - "200"
+      - "-slo-ms"
+      - "150.0"
+      - "-boot-ms"
+      - "4000"
+      - "-r-min"
+      - "4"
+      - "-r-init"
+      - "4"
+      - "-r-max"
+      - "4"
+      - "-worker-mode"
+      - "usl-synthetic"
+      - "-worker-base-ms"
+      - "20.0"
+    volumes:
+      - atcd-sock:/var/run/atcd
+    ports:
+      - "8082:8082"
+      - "9093:9093"
+
   worker:
     build:
       context: ..

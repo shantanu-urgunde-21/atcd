@@ -5,7 +5,8 @@ Supports two modes:
   --mode process       Starts real Go gateway, ProcessOrchestrator HTTP workers,
                        and gRPC control daemons over Unix Domain Sockets in WSL/Linux.
   --mode docker-envoy  Verifies Docker Engine connectivity and runs containerized
-                       workers (--cpus=0.5) behind Envoy AdaptiveConcurrency vs ATCD.
+                       workers (--cpus=0.5) behind Envoy v1.31 AdaptiveConcurrency vs ATCD
+                       (both autoscaling and equal-capacity fixed-4 parity).
 """
 
 from __future__ import annotations
@@ -19,8 +20,8 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
-import urllib.error
 import urllib.request
 
 
@@ -40,6 +41,11 @@ class LiveScenario:
     r_min: int = 2
     r_init: int = 4
     r_max: int = 16
+    crit_frac: float = 0.20
+    shed_frac: float = 0.30
+    fault_at_s: float = 0.0
+    fault_factor: float = 1.0
+    fault_dur_ms: int = 0
 
 
 SHOWDOWN_SCENARIOS: list[LiveScenario] = [
@@ -53,23 +59,63 @@ SHOWDOWN_SCENARIOS: list[LiveScenario] = [
         slo_ms=150.0,
         timeout_ms=500.0,
         max_retries=2,
+        r_min=2,
+        r_init=4,
+        r_max=16,
     ),
     LiveScenario(
-        name="priority_flood_live",
-        duration_s=22.0,
-        base_rps=500.0,
-        burst_rps=2600.0,
-        burst_start_s=3.0,
-        burst_end_s=15.0,
+        name="minrtt_fixed4_live",
+        duration_s=25.0,
+        base_rps=1800.0,
+        burst_rps=1800.0,
+        burst_start_s=0.0,
+        burst_end_s=25.0,
+        slo_ms=150.0,
+        timeout_ms=500.0,
+        max_retries=2,
+        r_min=4,
+        r_init=4,
+        r_max=4,
+    ),
+    LiveScenario(
+        name="retry_storm_stall_live",
+        duration_s=24.0,
+        base_rps=1050.0,
+        burst_rps=1050.0,
+        burst_start_s=0.0,
+        burst_end_s=24.0,
         slo_ms=150.0,
         timeout_ms=450.0,
         max_retries=2,
+        r_min=2,
+        r_init=4,
+        r_max=12,
+        fault_at_s=6.0,
+        fault_factor=0.15,
+        fault_dur_ms=3000,
+    ),
+    LiveScenario(
+        name="priority_flood_fixed4_live",
+        duration_s=22.0,
+        base_rps=2200.0,
+        burst_rps=2200.0,
+        burst_start_s=0.0,
+        burst_end_s=22.0,
+        slo_ms=150.0,
+        timeout_ms=450.0,
+        max_retries=2,
+        r_min=4,
+        r_init=4,
+        r_max=4,
+        crit_frac=0.50,
+        shed_frac=0.50,
     ),
 ]
 
 
 CONTROLLERS: list[tuple[str, str]] = [
     ("decoupled_gradient2_kpa", "python"),
+    ("static_hpa", "python"),
     ("little_law_anchor", "python"),
     ("atcd_native_ppo", "native"),
 ]
@@ -132,6 +178,39 @@ def _terminate_proc(proc: subprocess.Popen[str] | None) -> None:
         proc.wait(timeout=2.0)
 
 
+def _schedule_fault(metrics_port: int, sc: LiveScenario, stop_evt: threading.Event) -> None:
+    if stop_evt.wait(sc.fault_at_s):
+        return
+    url = (
+        f"http://127.0.0.1:{metrics_port}/fault"
+        f"?factor={sc.fault_factor:.3f}&dur_ms={sc.fault_dur_ms}"
+    )
+    try:
+        with urllib.request.urlopen(url, timeout=2.0) as resp:
+            _ = resp.read()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _loadgen_cmd(loadgen_bin: Path, target: str, sc: LiveScenario, seed: int) -> list[str]:
+    return [
+        str(loadgen_bin),
+        "-target", target,
+        "-duration-s", f"{sc.duration_s:.1f}",
+        "-base-rps", f"{sc.base_rps:.1f}",
+        "-burst-rps", f"{sc.burst_rps:.1f}",
+        "-burst-start-s", f"{sc.burst_start_s:.1f}",
+        "-burst-end-s", f"{sc.burst_end_s:.1f}",
+        "-slo-ms", f"{sc.slo_ms:.1f}",
+        "-timeout-ms", f"{sc.timeout_ms:.1f}",
+        "-max-retries", str(sc.max_retries),
+        "-retry-base-ms", f"{sc.retry_base_ms:.1f}",
+        "-crit-frac", f"{sc.crit_frac:.3f}",
+        "-shed-frac", f"{sc.shed_frac:.3f}",
+        "-seed", str(seed),
+    ]
+
+
 def _run_process_case(
     repo_root: Path,
     controller_name: str,
@@ -187,23 +266,12 @@ def _run_process_case(
         "-worker-base-ms", "20.0",
     ]
 
-    loadgen_cmd = [
-        str(loadgen_bin),
-        "-target", f"http://127.0.0.1:{gw_port}",
-        "-duration-s", f"{sc.duration_s:.1f}",
-        "-base-rps", f"{sc.base_rps:.1f}",
-        "-burst-rps", f"{sc.burst_rps:.1f}",
-        "-burst-start-s", f"{sc.burst_start_s:.1f}",
-        "-burst-end-s", f"{sc.burst_end_s:.1f}",
-        "-slo-ms", f"{sc.slo_ms:.1f}",
-        "-timeout-ms", f"{sc.timeout_ms:.1f}",
-        "-max-retries", str(sc.max_retries),
-        "-retry-base-ms", f"{sc.retry_base_ms:.1f}",
-        "-seed", str(seed),
-    ]
+    lg_cmd = _loadgen_cmd(loadgen_bin, f"http://127.0.0.1:{gw_port}", sc, seed)
 
     daemon_proc: subprocess.Popen[str] | None = None
     gw_proc: subprocess.Popen[str] | None = None
+    fault_stop = threading.Event()
+    fault_thread: threading.Thread | None = None
     try:
         daemon_proc = subprocess.Popen(
             daemon_cmd,
@@ -225,8 +293,16 @@ def _run_process_case(
         # Allow initial gRPC control lease exchange before open-loop bursts begin.
         time.sleep(0.5)
 
+        if sc.fault_at_s > 0 and sc.fault_dur_ms > 0:
+            fault_thread = threading.Thread(
+                target=_schedule_fault,
+                args=(gw_metrics_port, sc, fault_stop),
+                daemon=True,
+            )
+            fault_thread.start()
+
         lg = subprocess.run(
-            loadgen_cmd,
+            lg_cmd,
             cwd=str(repo_root),
             capture_output=True,
             text=True,
@@ -257,6 +333,9 @@ def _run_process_case(
             "lease_expired_total": metrics.get("atcd_gateway_lease_expired_total", 0.0),
         }
     finally:
+        fault_stop.set()
+        if fault_thread is not None:
+            fault_thread.join(timeout=1.0)
         _terminate_proc(gw_proc)
         _terminate_proc(daemon_proc)
         if sock_path.exists():
@@ -299,27 +378,24 @@ def _run_docker_envoy(repo_root: Path, seed: int) -> list[dict[str, object]]:
             check=True,
         )
         _wait_http_ok("http://127.0.0.1:9091/healthz", timeout_s=30.0)
+        _wait_http_ok("http://127.0.0.1:9093/healthz", timeout_s=30.0)
         _wait_http_ok("http://127.0.0.1:9901/ready", timeout_s=30.0)
 
-        for sc in SHOWDOWN_SCENARIOS:
+        for idx, sc in enumerate(SHOWDOWN_SCENARIOS):
+            # Fault-injection stalls run symmetrically in --mode process (Envoy workers have no /fault mux).
+            if sc.fault_at_s > 0:
+                continue
+            atcd_pair = (
+                ("atcd_fixed4_docker", "http://127.0.0.1:8082")
+                if sc.r_max == 4
+                else ("atcd_autoscale_docker", "http://127.0.0.1:8080")
+            )
             for label, target in [
                 ("envoy_adaptive_concurrency", "http://127.0.0.1:8085"),
-                ("atcd_native_ppo_docker", "http://127.0.0.1:8080"),
+                atcd_pair,
             ]:
                 lg = subprocess.run(
-                    [
-                        str(loadgen_bin),
-                        "-target", target,
-                        "-duration-s", f"{sc.duration_s:.1f}",
-                        "-base-rps", f"{sc.base_rps:.1f}",
-                        "-burst-rps", f"{sc.burst_rps:.1f}",
-                        "-burst-start-s", f"{sc.burst_start_s:.1f}",
-                        "-burst-end-s", f"{sc.burst_end_s:.1f}",
-                        "-slo-ms", f"{sc.slo_ms:.1f}",
-                        "-timeout-ms", f"{sc.timeout_ms:.1f}",
-                        "-max-retries", str(sc.max_retries),
-                        "-seed", str(seed),
-                    ],
+                    _loadgen_cmd(loadgen_bin, target, sc, seed + idx),
                     cwd=str(repo_root),
                     capture_output=True,
                     text=True,
@@ -337,6 +413,8 @@ def _run_docker_envoy(repo_root: Path, seed: int) -> list[dict[str, object]]:
                         "p95_ms": summary["p95_ms"],
                         "p99_ms": summary["p99_ms"],
                         "p999_ms": summary["p999_ms"],
+                        "primary_arrivals": summary["primary_arrivals"],
+                        "total_attempts": summary["total_attempts"],
                         "fast_shed": summary["fast_shed"],
                         "timeouts": summary["timeouts"],
                     }
