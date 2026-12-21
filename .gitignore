@@ -16,5 +16,6 @@ dist/
 bin/
 *.out
 *.test
-artifacts/
+artifacts/*
+!artifacts/policy_residual_ppo.json
 results/

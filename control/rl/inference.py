@@ -193,9 +193,9 @@ class RLPolicyController:
         )
         q_max = max(0, int(math.ceil(self.acfg.wait_queue_ratio * c_fast)))
         mode = self._last_snap.mode if self._last_snap is not None else control_pb2.CONTROL_MODE_RL
-        epoch = self._last_snap.epoch if self._last_snap is not None else 0
+        self.shield.epoch += 1
         return control_pb2.PolicySnapshot(
-            epoch=epoch,
+            epoch=self.shield.epoch,
             issued_unix_ms=now_ms,
             lease_ttl_ms=self.shcfg.lease_ttl_ms,
             per_replica_concurrency_limit=c_fast,

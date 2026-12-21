@@ -13,6 +13,8 @@ from control.state import AnchorConfig, StateAggregator
 from sim.trace import ScenarioConfig, _rate_at_s
 
 BASELINE_NAMES: tuple[str, ...] = (
+    "static_fixed_pool",
+    "static_uncapped_hpa",
     "static_hpa",
     "decoupled_gradient2_kpa",
     "unmasked_gradient2_kpa",
@@ -334,6 +336,15 @@ class _FixedLimiter:
         return self.c_fixed
 
 
+class _FixedScaler:
+    def __init__(self, r_const: int) -> None:
+        self.r_const = r_const
+
+    def observe_and_scale(self, win: control_pb2.TelemetryWindow, now_ms: int, *, macro_ms: int = 2000) -> int:
+        del win, now_ms, macro_ms
+        return self.r_const
+
+
 class LittleLawAnchorController:
     """200 ms Little's Law inner loop + 2.0 s offered-demand anchor guarded by SimplexShield."""
 
@@ -383,9 +394,9 @@ class LittleLawAnchorController:
         )
         q_max = max(0, int(math.ceil(self.acfg.wait_queue_ratio * c_fast)))
         mode = self._last_snap.mode if self._last_snap is not None else control_pb2.CONTROL_MODE_BASELINE
-        epoch = self._last_snap.epoch if self._last_snap is not None else 0
+        self.shield.epoch += 1
         return control_pb2.PolicySnapshot(
-            epoch=epoch,
+            epoch=self.shield.epoch,
             issued_unix_ms=now_ms,
             lease_ttl_ms=self.shcfg.lease_ttl_ms,
             per_replica_concurrency_limit=c_fast,
@@ -545,9 +556,9 @@ class QMPCLookaheadController:
         )
         q_max = max(0, int(math.ceil(self.acfg.wait_queue_ratio * c_fast)))
         mode = self._last_snap.mode if self._last_snap is not None else control_pb2.CONTROL_MODE_BASELINE
-        epoch = self._last_snap.epoch if self._last_snap is not None else 0
+        self.shield.epoch += 1
         return control_pb2.PolicySnapshot(
-            epoch=epoch,
+            epoch=self.shield.epoch,
             issued_unix_ms=now_ms,
             lease_ttl_ms=self.shcfg.lease_ttl_ms,
             per_replica_concurrency_limit=c_fast,
@@ -607,6 +618,20 @@ def build_baseline(name: str, scenario_cfg: ScenarioConfig, control_yaml: str | 
         c_init=scenario_cfg.c_nom,
     )
 
+    if name == "static_fixed_pool":
+        return _LimiterScalerComposite(
+            _FixedLimiter(scenario_cfg.c_nom),
+            _FixedScaler(scenario_cfg.r_init),
+            wait_queue_ratio=acfg.wait_queue_ratio,
+            reason="static_fixed_pool",
+        )
+    if name == "static_uncapped_hpa":
+        return _LimiterScalerComposite(
+            _FixedLimiter(scenario_cfg.c_max),
+            K8sHPAv2Scaler(**common_scaler_kw),
+            wait_queue_ratio=acfg.wait_queue_ratio,
+            reason="static_uncapped_hpa",
+        )
     if name == "static_hpa":
         return _LimiterScalerComposite(
             _FixedLimiter(scenario_cfg.c_nom),

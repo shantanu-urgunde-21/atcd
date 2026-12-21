@@ -5,8 +5,13 @@ global:
 scrape_configs:
   - job_name: atcd_gateway
     static_configs:
-      - targets: ["127.0.0.1:9091", "gateway:9091"]
+      - targets: ["127.0.0.1:9091", "gateway:9091", "gateway-fixed4:9093"]
 
   - job_name: atcd_daemon
     static_configs:
-      - targets: ["127.0.0.1:9092", "atcd-daemon:9092"]
+      - targets: ["127.0.0.1:9092", "atcd-native:9092"]
+
+  - job_name: envoy
+    metrics_path: /stats/prometheus
+    static_configs:
+      - targets: ["envoy:9901"]

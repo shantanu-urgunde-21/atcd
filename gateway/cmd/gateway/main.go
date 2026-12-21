@@ -10,6 +10,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"sort"
+	"strconv"
 	"sync/atomic"
 	"time"
 
@@ -50,7 +51,7 @@ type TelemetryBank struct {
 type Gateway struct {
 	policy     atomic.Pointer[PolicyState]
 	fallback   *PolicyState
-	orch       *orchestrator.ProcessOrchestrator
+	orch       orchestrator.Orchestrator
 	transport  *http.Transport
 	sloNs      int64
 	sojournNs  int64
@@ -346,22 +347,44 @@ func main() {
 	rMax := flag.Int("r-max", 20, "maximum replicas")
 	workerMode := flag.String("worker-mode", "usl-synthetic", "worker mode: usl-synthetic | cpu-lock-real")
 	baseMs := flag.Float64("worker-base-ms", 20.0, "worker single-slot latency in ms")
+	orchKind := flag.String("orchestrator", "process", "worker orchestrator: process | docker")
+	dockerImage := flag.String("docker-image", "deploy-worker:latest", "worker container image for -orchestrator=docker")
+	dockerCPUs := flag.String("docker-cpus", "0.5", "per-container CPU limit for -orchestrator=docker")
 	flag.Parse()
 
-	orch, err := orchestrator.NewProcessOrchestrator(
-		*rMin,
-		*rMax,
-		*rInit,
-		time.Duration(*bootMs)*time.Millisecond,
-		worker.Config{
-			Mode:     *workerMode,
-			BaseMs:   *baseMs,
-			USLSigma: 0.02,
-			USLKappa: 0.004,
-		},
+	var (
+		orch orchestrator.Orchestrator
+		err  error
 	)
+	if *orchKind == "docker" {
+		orch, err = orchestrator.NewDockerOrchestrator(orchestrator.DockerConfig{
+			Image:         *dockerImage,
+			CPUs:          *dockerCPUs,
+			Memory:        "256m",
+			WorkerMode:    *workerMode,
+			BaseServiceMS: *baseMs,
+			DBPoolSize:    12,
+			BootDelay:     time.Duration(*bootMs) * time.Millisecond,
+			RMin:          *rMin,
+			RInit:         *rInit,
+			RMax:          *rMax,
+		})
+	} else {
+		orch, err = orchestrator.NewProcessOrchestrator(
+			*rMin,
+			*rMax,
+			*rInit,
+			time.Duration(*bootMs)*time.Millisecond,
+			worker.Config{
+				Mode:     *workerMode,
+				BaseMs:   *baseMs,
+				USLSigma: 0.02,
+				USLKappa: 0.004,
+			},
+		)
+	}
 	if err != nil {
-		log.Fatalf("init orchestrator: %v", err)
+		log.Fatalf("init orchestrator (%s): %v", *orchKind, err)
 	}
 	defer orch.Shutdown()
 
@@ -415,6 +438,30 @@ func main() {
 		mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte("ok"))
+		})
+		mux.HandleFunc("/fault", func(w http.ResponseWriter, r *http.Request) {
+			factor := 0.20
+			if q := r.URL.Query().Get("factor"); q != "" {
+				if parsed, perr := strconv.ParseFloat(q, 64); perr == nil && parsed > 0 {
+					factor = parsed
+				}
+			}
+			durMs := 3000
+			if q := r.URL.Query().Get("dur_ms"); q != "" {
+				if parsed, perr := strconv.Atoi(q); perr == nil && parsed > 0 {
+					durMs = parsed
+				}
+			}
+			dur := time.Duration(durMs) * time.Millisecond
+			ready := orch.ReadySnapshot()
+			injected := 0
+			for i := 0; i < len(ready); i++ {
+				if ierr := orch.InjectFault(i, factor, dur); ierr == nil {
+					injected++
+				}
+			}
+			w.WriteHeader(http.StatusOK)
+			_, _ = fmt.Fprintf(w, "injected=%d factor=%.3f dur_ms=%d\n", injected, factor, durMs)
 		})
 		log.Printf("gateway metrics listening on %s", *metricsAddr)
 		log.Fatal(http.ListenAndServe(*metricsAddr, mux))

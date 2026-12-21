@@ -54,6 +54,8 @@ func main() {
 	timeoutMs := flag.Float64("timeout-ms", 500.0, "client request timeout in ms")
 	maxRetries := flag.Int("max-retries", 2, "max client retries after timeout")
 	retryBaseMs := flag.Float64("retry-base-ms", 80.0, "exponential full-jitter retry base in ms")
+	critFrac := flag.Float64("crit-frac", 0.20, "fraction of critical priority requests")
+	shedFrac := flag.Float64("shed-frac", 0.30, "fraction of sheddable priority requests")
 	seed := flag.Uint64("seed", 42, "CRN seed")
 	flag.Parse()
 
@@ -75,9 +77,9 @@ func main() {
 		if rng.Float64()*maxRate <= rateAt(tS, *baseRps, *burstRps, *burstStart, *burstEnd) {
 			u := rng.Float64()
 			prio, path := "high", "/api"
-			if u < 0.20 {
+			if u < *critFrac {
 				prio, path = "critical", "/checkout"
-			} else if u >= 0.70 {
+			} else if u >= 1.0-*shedFrac {
 				prio, path = "sheddable", "/analytics"
 			}
 			schedule = append(schedule, schedReq{

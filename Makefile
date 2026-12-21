@@ -10,7 +10,7 @@ PATH := /usr/local/go/bin:$(GOBIN):$(PATH)
 setup:
 	python3 -m venv "$(VENV)"
 	"$(PIP)" install --upgrade pip
-	"$(PIP)" install -e ".[dev]"
+	"$(PIP)" install -e ".[dev,rl]"
 	go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.5
 	go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.5.1
 
@@ -49,4 +49,4 @@ test-go:
 test: test-py test-go
 
 clean:
-	rm -rf gen/ bin/ .pytest_cache/
+	rm -rf bin/ .pytest_cache/

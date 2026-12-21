@@ -47,7 +47,9 @@ type PoolState struct {
 type Orchestrator interface {
 	ScaleTo(target int) PoolState
 	PoolSnapshot() PoolState
+	ReadySnapshot() []*ManagedWorker
 	InjectFault(workerIdx int, factor float64, dur time.Duration) error
+	Shutdown()
 }
 
 type ProcessOrchestrator struct {
