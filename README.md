@@ -1,11 +1,6 @@
 # ATCD — Adaptive Traffic Controller Daemon
 
-[![CI](https://github.com/shantanu-urgunde-21/atcd/actions/workflows/ci.yml/badge.svg)](https://github.com/shantanu-urgunde-21/atcd/actions/workflows/ci.yml)
-![Go 1.26](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)
-![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
-[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-
-**Coordinates load shedding and autoscaling for L7 proxies.**
+Coordinated load shedding and autoscaling for Layer-7 proxies.
 
 For a complete technical walkthrough from first principles (failure modes, queueing physics, Residual PPO, safety shield, Go internals, and live Envoy benchmarks), see [docs/GUIDE.md](docs/GUIDE.md). For full raw tables and per-seed breakdowns, see [docs/BENCHMARK_DATA.md](docs/BENCHMARK_DATA.md).
 
@@ -22,21 +17,14 @@ ATCD puts both decisions in one external gRPC control daemon. Request handling s
 - **Hard Safety Guardrails:** A deterministic safety layer clamps concurrency and replica counts within strict bounds, enforces scale-down cooldowns, detects downstream bottlenecks (such as a saturated database), anneals RL trust on out-of-distribution spikes, and falls back automatically to a safe baseline on stale telemetry, slow inference, or daemon crashes (`1000 ms` lease expiry).
 - **Repeatable Queueing Simulator & Live Testbed:** Validated across identical random traces in a discrete-event queueing simulator before running against live Go worker pools and containerized Envoy `v1.31` `AdaptiveConcurrency`.
 
-```text
-  HTTP Traffic ──▶ [ Go L7 Gateway (cmd/gateway) ] ──▶ [ Process / Docker Workers ]
-                     • atomic.Pointer[PolicyState]        (usl-synthetic / cpu-lock)
-                     • 3 priority watermarks (CRIT/HIGH/SHED)
-                     • P2C + LIFO-CoDel micro-queue
-                     • double-buffered TelemetryBank
-                                ▲ │
-         PolicySnapshot         │ │  TelemetryWindow (200 ms)
-         (1000 ms lease TTL)    │ ▼  (offered, shed, lat, util, warming)
-                     [ ControlStream (gRPC UDS) ]
-                                │ ▲
-                   [ cmd/atcd-native (7.5 µs, 0-alloc) ]
-                   [   or daemon/server.py (grpc.aio)  ]
-                     • Little's Law anchor + Residual PPO
-                     • 4-layer Simplex Safety Shield
+```mermaid
+flowchart LR
+    T["HTTP Traffic"] --> GW["Go L7 Gateway (atomic.Pointer PolicyState, P2C + LIFO-CoDel)"]
+    GW --> WK["Process / Docker Workers (usl-synthetic / cpu-lock)"]
+    GW -- "TelemetryWindow (200 ms, offered/shed/lat/util/warming)" --> GRPC["ControlStream (gRPC UDS)"]
+    GRPC --> D["cmd/atcd-native (7.48 us, 0-alloc) or daemon/server.py"]
+    D -- "PolicySnapshot (1000 ms lease TTL)" --> GRPC
+    GRPC --> GW
 ```
 
 ---
@@ -89,12 +77,16 @@ Requires Python 3.11+ and Go 1.26+.
 # 1. Install Python virtualenv ($HOME/.venvs/atcd) with dev + RL extras and Go protobuf plugins
 make setup
 
-# 2. Run Python and Go (-race) test suites and compile Go binaries
+# 2. Run Python and Go (-race) test suites, lint, and compile Go binaries
 make test
+make lint
 make build-go
 
 # 3. Run Go hot-path benchmarks
-make bench-go
+make bench
+
+# 4. Run full stack (Docker Compose: gateway, daemon, Prometheus, Grafana)
+make up
 
 # 4. Run 5-seed queueing simulator CRN benchmark and regenerate plots
 "$HOME/.venvs/atcd/bin/python" -m eval.run_benchmark --seeds 5 --out-json results/ablation_5seeds.json
@@ -113,6 +105,13 @@ make bench-go
 - **Zero-Drift Common Random Numbers:** Arrivals, job sizes, startup times, retries, and faults use five isolated RNG streams (`SeedSequence.spawn(5)`) plus stateless `blake2b`-keyed retry backoffs. Dropping 80% vs. 0% of requests in one policy never shifts the random workload seen by another.
 - **Priority Watermarks & LIFO-CoDel Wait Queue:** Derives three request priority tiers (`CRITICAL` 100%, `HIGH` 90%, `SHEDDABLE` 70% of the worker concurrency cap, via `X-ATCD-Priority` or path prefix) without extra RL outputs, and drains a tiny micro-queue in LIFO order while expiring stale waiters past `0.2 * L_SLO`.
 - **Defense-in-Depth Safety Shield:** Combines Z-score out-of-distribution annealing (smoothly blending control back to Little's Law on unseen spikes) with a downstream bottleneck detector that freezes scale-out if adding workers stops raising goodput while service latency climbs.
+
+## Known Constraints & Failure Modes
+
+- **Single-node control loop:** One gateway/daemon pair manages a single backend pool over Unix domain socket gRPC; multi-zone leader election and distributed telemetry aggregation are outside v1 scope.
+- **1000 ms lease fallback window:** On daemon crash (`SIGKILL`) or stalled inference, the gateway falls back to its local Little's Law / last-safe snapshot once the `1000 ms` lease expires, trading up to 1 s of stale policy for guaranteed data-plane availability.
+- **Synthetic workload calibration:** Queueing simulator traces model Gunther's Universal Scalability Law and Docker Compose runs on loopback interfaces; production kernel scheduling, GC pauses, and cross-node TCP jitter require re-tuning shield bounds and warm-up horizons.
+- **Bounded RL authority:** Residual-PPO adjustments are clamped around the deterministic Little's Law anchor, so peak optimality is intentionally bounded to preserve worst-case stability under out-of-distribution bursts.
 
 ## License
 

@@ -18,6 +18,7 @@ dependencies = [
 dev = [
     "pytest>=8.0",
     "grpcio-tools>=1.64",
+    "ruff>=0.6",
 ]
 rl = [
     "gymnasium>=0.29",
@@ -32,3 +33,11 @@ include = ["sim*", "control*", "daemon*", "eval*", "atcd*"]
 [tool.pytest.ini_options]
 pythonpath = [".", "gen/python"]
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 110
+exclude = ["gen", "artifacts", "results"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W"]
+ignore = ["E402", "E501"]

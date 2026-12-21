@@ -13,8 +13,8 @@ from gymnasium import spaces
 from atcd.v1 import control_pb2
 from control.shield import ShieldConfig, SimplexSafetyShield
 from control.state import AnchorConfig, RunningMeanStd, StateAggregator
-from sim.metrics import LogLinearHistogram, summarize_episode
-from sim.trace import NS_PER_MS, NS_PER_S, ScenarioConfig, generate_trace, load_scenarios
+from sim.metrics import summarize_episode
+from sim.trace import NS_PER_MS, ScenarioConfig, generate_trace, load_scenarios
 from sim.engine import SimulatorEngine
 
 DELTA_ALPHA: tuple[float, ...] = (-0.40, -0.25, -0.10, 0.0, 0.10, 0.25, 0.50)

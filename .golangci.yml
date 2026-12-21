@@ -1,0 +1,12 @@
+run:
+  timeout: 3m
+  skip-dirs:
+    - gen
+
+linters:
+  enable:
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused

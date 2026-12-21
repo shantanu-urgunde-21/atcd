@@ -21,6 +21,8 @@ jobs:
           python -m pip install --upgrade pip
           pip install --index-url https://download.pytorch.org/whl/cpu torch
           pip install -e ".[dev,rl]"
+      - name: Lint with ruff
+        run: ruff check .
       - name: Run pytest
         run: pytest -v
 
@@ -34,6 +36,11 @@ jobs:
           cache: true
       - name: Run go vet
         run: go vet ./gateway/... ./gen/go/...
+      - name: Run golangci-lint
+        uses: golangci/golangci-lint-action@v6
+        with:
+          version: latest
+          args: ./gateway/...
       - name: Run Go race tests
         run: go test -v -race ./gateway/... ./gen/go/...
       - name: Build Go binaries

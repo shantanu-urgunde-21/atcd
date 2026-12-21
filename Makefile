@@ -5,7 +5,10 @@ PYTEST := $(VENV)/bin/pytest
 GOBIN := $(HOME)/go/bin
 PATH := /usr/local/go/bin:$(GOBIN):$(PATH)
 
-.PHONY: setup proto build-go bench-go test-py test-go test clean
+.PHONY: up setup proto build-go bench-go bench lint test-py test-go test clean
+
+up:
+	docker compose -f deploy/docker-compose.yml up -d --build
 
 setup:
 	python3 -m venv "$(VENV)"
@@ -39,6 +42,13 @@ build-go:
 
 bench-go:
 	go test -bench=. -benchmem -benchtime=500ms ./gateway/internal/...
+
+bench: bench-go
+
+lint:
+	@if [ -x "$(VENV)/bin/ruff" ]; then "$(VENV)/bin/ruff" check .; elif command -v ruff >/dev/null 2>&1; then ruff check .; else echo "ruff not installed; skipping python lint"; fi
+	go vet ./gateway/... ./gen/go/...
+	@if command -v golangci-lint >/dev/null 2>&1; then golangci-lint run ./gateway/...; else echo "golangci-lint not installed; ran go vet"; fi
 
 test-py:
 	"$(PYTEST)" -v
