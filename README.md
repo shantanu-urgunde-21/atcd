@@ -1,6 +1,6 @@
 # ATCD — Adaptive Traffic Controller Daemon
 
-[![CI](https://github.com/shantanu-urgunde-21/ATCD---adaptive-traffic-controller-daemon/actions/workflows/ci.yml/badge.svg)](https://github.com/shantanu-urgunde-21/ATCD---adaptive-traffic-controller-daemon/actions/workflows/ci.yml)
+[![CI](https://github.com/shantanu-urgunde-21/atcd/actions/workflows/ci.yml/badge.svg)](https://github.com/shantanu-urgunde-21/atcd/actions/workflows/ci.yml)
 ![Go 1.26](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)
 ![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
@@ -67,7 +67,7 @@ ATCD puts both decisions in one external gRPC control daemon. Request handling s
 proto/atcd/v1/     # Shared TelemetryWindow <-> PolicySnapshot gRPC contract
 gen/               # Generated Go and Python protobuf/gRPC stubs
 configs/           # Benchmark scenarios, USL physics defaults, and shield/reward bounds
-artifacts/         # Tracked policy_residual_ppo.json (~61 KB exported weights + RMS stats)
+artifacts/         # Tracked policy_residual_ppo.json (~61 KB) + 1000-vector PyTorch parity suite
 results/plots/     # Tracked multi-seed CRN ablation and Pareto charts
 sim/               # Repeatable O(log n) virtual-work DES, 5-stream CRN traces, Gymnasium env
 control/           # 20-dim state builder, Simplex safety shield, 10 baselines, CleanRL Residual-PPO

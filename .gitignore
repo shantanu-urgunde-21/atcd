@@ -18,6 +18,7 @@ bin/
 *.test
 artifacts/*
 !artifacts/policy_residual_ppo.json
+!artifacts/parity_vectors.json
 results/*
 !results/plots/
 results/plots/*

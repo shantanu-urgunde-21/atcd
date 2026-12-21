@@ -26,6 +26,9 @@ func TestParityAgainstPyTorchVectors(t *testing.T) {
 	if _, err := os.Stat(bundlePath); os.IsNotExist(err) {
 		t.Skip("artifacts/policy_residual_ppo.json not generated yet")
 	}
+	if _, err := os.Stat(parityPath); os.IsNotExist(err) {
+		t.Skip("artifacts/parity_vectors.json not generated yet")
+	}
 
 	actor, err := LoadBundle(bundlePath)
 	if err != nil {
