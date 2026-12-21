@@ -58,11 +58,13 @@ def plot_pareto_frontier(rows: list[dict[str, Any]], scenario: str, out_dir: Pat
     sub = [r for r in rows if r["scenario"] == scenario]
     policies = list(dict.fromkeys(r["policy"] for r in sub))
 
-    fig, ax = plt.subplots(figsize=(7.2, 5.0))
+    fig, ax = plt.subplots(figsize=(7.6, 5.2))
+    points: list[tuple[str, float, float, float, float]] = []
     for pol in policies:
         p_rows = [r for r in sub if r["policy"] == pol]
         rep_m, rep_ci = _mean_ci95([r["mean_billed_replicas"] for r in p_rows])
         gp_m, gp_ci = _mean_ci95([r["slo_goodput_rps"] for r in p_rows])
+        points.append((pol, rep_m, rep_ci, gp_m, gp_ci))
         ax.errorbar(
             rep_m,
             gp_m,
@@ -73,7 +75,77 @@ def plot_pareto_frontier(rows: list[dict[str, Any]], scenario: str, out_dir: Pat
             capsize=4,
             label=pol,
         )
-        ax.annotate(pol, (rep_m, gp_m), textcoords="offset points", xytext=(6, 4), fontsize=8)
+
+    ax.margins(x=0.16, y=0.10)
+    sorted_pts = sorted(points, key=lambda p: p[3], reverse=True)
+    cluster: list[tuple[str, float, float, float, float]] = []
+    isolated: list[tuple[str, float, float, float, float]] = []
+    for pt in sorted_pts:
+        if any(
+            o[0] != pt[0] and abs(pt[1] - o[1]) < 3.0 and abs(pt[3] - o[3]) < 220.0
+            for o in sorted_pts
+        ):
+            cluster.append(pt)
+        else:
+            isolated.append(pt)
+
+    for pol, rep_m, _, gp_m, _ in isolated:
+        ax.annotate(
+            pol,
+            (rep_m, gp_m),
+            textcoords="offset points",
+            xytext=(8, 5),
+            ha="left",
+            fontsize=8,
+        )
+
+    if cluster:
+        cx_min = min(p[1] for p in cluster)
+        cx_max = max(p[1] for p in cluster)
+        cy_min = min(p[3] - p[4] for p in cluster)
+        cy_max = max(p[3] + p[4] for p in cluster)
+        y_span = max(p[3] for p in sorted_pts) - min(p[3] for p in sorted_pts)
+        # Put cluster labels cleanly outside the vertical errorbar band.
+        above_targets = [
+            (cx_min - 0.6, cy_max + 0.04 * y_span, "right"),
+            (cx_max + 0.3, cy_max + 0.04 * y_span, "left"),
+        ]
+        below_targets = [
+            (cx_min - 0.6, cy_min - 0.04 * y_span, "right"),
+            (cx_max + 0.3, cy_min - 0.04 * y_span, "left"),
+            (0.5 * (cx_min + cx_max), cy_min - 0.11 * y_span, "center"),
+        ]
+        # Top half above, bottom half below, sorted left-to-right per band to avoid crossed leaders.
+        mid = len(cluster) // 2
+        top_band = sorted(cluster[:mid], key=lambda p: p[1])
+        bot_band = sorted(cluster[mid:], key=lambda p: p[1])
+        for idx, (pol, rep_m, _, gp_m, _) in enumerate(top_band):
+            tx, ty, ha = above_targets[idx % len(above_targets)]
+            ty += (idx // len(above_targets)) * 0.06 * y_span
+            ax.annotate(
+                pol,
+                (rep_m, gp_m),
+                xytext=(tx, ty),
+                textcoords="data",
+                ha=ha,
+                va="center",
+                fontsize=8,
+                arrowprops={"arrowstyle": "-", "color": "0.5", "lw": 0.7},
+            )
+        bot_order = [0, 2, 1] if len(bot_band) == 3 else list(range(len(bot_band)))
+        for pos, (pol, rep_m, _, gp_m, _) in zip(bot_order, bot_band):
+            tx, ty, ha = below_targets[pos % len(below_targets)]
+            ty -= (pos // len(below_targets)) * 0.06 * y_span
+            ax.annotate(
+                pol,
+                (rep_m, gp_m),
+                xytext=(tx, ty),
+                textcoords="data",
+                ha=ha,
+                va="center",
+                fontsize=8,
+                arrowprops={"arrowstyle": "-", "color": "0.5", "lw": 0.7},
+            )
 
     ax.set_xlabel("Mean Billed Replicas (Ready + Warming)")
     ax.set_ylabel("SLO-Goodput (req/s)")

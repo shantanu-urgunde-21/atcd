@@ -244,6 +244,10 @@ Every proposed `(C_t, R_t)` passes through a deterministic safety state machine 
 
 ### 6.1 Multi-Seed Queueing Simulator Ablations (`results/ablation_5seeds.json`)
 
+![ATCD Ablation Goodput](../results/plots/ablation_goodput.png)
+
+![Flash Burst Pareto Frontier](../results/plots/pareto_flash_burst_4x.png)
+
 Evaluated across `5` independent CRN seeds per scenario & policy:
 
 | Scenario | Policy | SLO-Goodput (req/s) | Critical SLO % | P99 (ms) | Mean Replicas |
@@ -381,8 +385,8 @@ make build-go
 make bench-go
 
 # 4. Run 5-seed queueing simulator ablation suite + plots
-"$HOME/.venvs/atcd/bin/python" -m eval.run_benchmark --seeds 5 --out results/ablation_5seeds.json
-"$HOME/.venvs/atcd/bin/python" -m eval.plot_results --input results/ablation_5seeds.json --out-dir results/plots
+"$HOME/.venvs/atcd/bin/python" -m eval.run_benchmark --seeds 5 --out-json results/ablation_5seeds.json
+"$HOME/.venvs/atcd/bin/python" -m eval.plot_results --in-json results/ablation_5seeds.json --out-dir results/plots
 
 # 5. Run live HTTP showdowns (native Go processes over Unix socket)
 "$HOME/.venvs/atcd/bin/python" -m eval.run_live_showdown --mode process --out-json results/live_showdown.json

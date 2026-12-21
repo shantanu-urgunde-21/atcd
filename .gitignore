@@ -18,4 +18,8 @@ bin/
 *.test
 artifacts/*
 !artifacts/policy_residual_ppo.json
-results/
+results/*
+!results/plots/
+results/plots/*
+!results/plots/ablation_goodput.png
+!results/plots/pareto_flash_burst_4x.png
