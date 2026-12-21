@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies (CPU PyTorch)
+        run: |
+          python -m pip install --upgrade pip
+          pip install --index-url https://download.pytorch.org/whl/cpu torch
+          pip install -e ".[dev,rl]"
+      - name: Run pytest
+        run: pytest -v
+
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Run go vet
+        run: go vet ./gateway/... ./gen/go/...
+      - name: Run Go race tests
+        run: go test -v -race ./gateway/... ./gen/go/...
+      - name: Build Go binaries
+        run: |
+          mkdir -p bin
+          go build -o bin/atcd-native ./gateway/cmd/atcd-native
+          go build -o bin/gateway ./gateway/cmd/gateway
+          go build -o bin/worker ./gateway/cmd/worker
+          go build -o bin/loadgen ./gateway/cmd/loadgen
+      - name: Smoke-run Go benchmarks
+        run: go test -run=^$ -bench=. -benchmem -benchtime=100ms ./gateway/internal/...
